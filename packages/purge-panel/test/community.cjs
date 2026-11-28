@@ -194,12 +194,7 @@ assert(
 );
 if (process.env.PANEL_CLIENT) {
   assert.equal(plugin.name, "dsh-purge-community");
-  const rewindSeat = seats.find(
-    (x) => x.spec.name === "conversation.input.right",
-  );
-  assert(rewindSeat, "community build restores the composer rewind slot");
-  assert.equal(rewindSeat.spec.id, "dsh-purge-rewind");
-  assert.equal(rewindSeat.spec.order, 20);
+  assert(!seats.some((seat) => seat.spec.id === "dsh-purge-rewind"));
 }
 const railSeat = seats.find((x) => x.spec.name === "sidebar.panellist");
 assert(railSeat, "left rail entry is registered");
@@ -243,7 +238,12 @@ win.confirm = () => true;
     JSON.stringify(tree.toJSON()).includes("0.2.1-rc.1"),
     "the status strip reports the host version from the backend",
   );
-  assert(button("刷新"), "original status page renders in the community build");
+  assert(
+    root
+      .findAllByType("button")
+      .some((x) => String(x.props.className || "").includes("dshpp-scan")),
+    "original status page renders in the community build",
+  );
   assert(
     JSON.stringify(tree.toJSON()).includes("Hooks 拦截"),
     "original hooks deny section renders in the community build",

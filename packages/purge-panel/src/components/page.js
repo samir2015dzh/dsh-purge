@@ -1,12 +1,12 @@
 // Full-page shell for the left sidebar entry. Replaces the old right-sidebar
 // drawer: same components, but laid out like a DSH settings page (host font,
 // host tokens, one column, explanations in "?" tips instead of paragraphs).
-import { h, useState, useEffect, useCallback } from "../shared/react.js";
+import { h, useState, useCallback } from "../shared/react.js";
 import { PURGE_CSS, NATIVE_CSS, PAGE_CSS } from "../styles/index.js";
 import { compatibilityLevelText, useT } from "../shared/locale.js";
-import { RewindSetting } from "./rewind-setting.js";
-import { apiJson, unavailableStatus } from "../api/client.js";
+import { InjectSettings } from "./inject-settings.js";
 import { Btn, HelpTip } from "./primitives.js";
+import { patchEvidence, patchGroupCounts } from "./patch-status.js";
 import { PurgifySection } from "./settings-form.js";
 import { RulesSection } from "./rules.js";
 import { SkillsSection } from "./skills.js";
@@ -42,6 +42,9 @@ function PurgeGlyph({ size = 18 } = {}) {
 
 export function StatusStrip({ info }) {
   const t = useT();
+  const evidence = patchEvidence(info);
+  const counts =
+    evidence.kind === "detail" ? patchGroupCounts(evidence.rows) : null;
   const compat = info?.compatibility || {};
   const level = compat.level || "";
   const ok = level === "qualified";
@@ -84,13 +87,15 @@ export function StatusStrip({ info }) {
       h(
         "b",
         null,
-        `${info?.patches_applied ?? "?"}/${info?.patches_total ?? "?"}`,
-        info?.patches_na > 0 ? ` · ${info.patches_na} 条本机不适用` : "",
+        counts
+          ? `${counts.applied}/${counts.denom}`
+          : t("evidence." + evidence.kind),
+        counts?.na > 0 ? ` · ${counts.na} 条本机不适用` : "",
       ),
       h(
         HelpTip,
         { title: "宿主补丁" },
-        `实际写进 DSH 宿主代码的补丁条数（分母只算本机适用的）。全部补丁 ${info?.patches_total_all ?? "?"} 条，其中 ${info?.patches_na ?? 0} 条目标插件/预设未安装；待应用表示锚点还在、还没写入；没对上表示宿主源码已变，需要重新定位锚点。`,
+        "仅有逐条明细时统计实际写入数。部分生效、缺失或无法读取均不算已写入。",
       ),
     ),
     h(
@@ -210,30 +215,7 @@ export function PurgePage() {
     setTab(id);
     setVisited((v) => Object.assign({}, v, { [id]: true }));
   };
-  const loadInfo = () =>
-    apiJson("/dsh-purge/status")
-      .then(setInfo)
-      .catch((error) => setInfo(unavailableStatus(error)));
-  // 子组件的 onStatus 在依赖里，必须是稳定引用，否则每次渲染都会再 setInfo 一次。
   const mergeInfo = useCallback((s) => s && setInfo(s), []);
-  useEffect(() => {
-    if (tab === "status") loadInfo();
-  }, [tab]);
-  useEffect(() => {
-    const phase = info?.asar_handoff?.phase;
-    if (
-      ![
-        "starting",
-        "ready",
-        "waiting_for_quit",
-        "waiting_for_unlock",
-        "moving",
-      ].includes(phase)
-    )
-      return;
-    const timer = setInterval(loadInfo, 2000);
-    return () => clearInterval(timer);
-  }, [info?.asar_handoff?.phase]);
   const active = TABS.find((row) => row[0] === tab) || TABS[0];
   return h(
     "div",
@@ -288,14 +270,19 @@ export function PurgePage() {
         "div",
         { hidden: tab !== "status", className: "dshpp-sec" },
         h(StatusStrip, { info }),
-        h(PurgifySection, { page: "status", onStatus: mergeInfo }),
+        h(PurgifySection, {
+          page: "status",
+          active: tab === "status",
+          onStatus: mergeInfo,
+        }),
         h(StatusExtras),
-        h(CommunityMaintenance),
+        h(CommunityMaintenance, { localVersion: info?.plugin_version || "" }),
       ),
       h(
         "div",
         { hidden: tab !== "prompt", className: "dshpp-sec" },
         visited.prompt ? h(PurgifySection, { page: "prompt" }) : null,
+        visited.prompt ? h(InjectSettings) : null,
       ),
       h(
         "div",
@@ -310,7 +297,6 @@ export function PurgePage() {
       h(
         "div",
         { hidden: tab !== "more", className: "dshpp-sec" },
-        __COMMUNITY__ && tab === "more" ? h(RewindSetting) : null,
         visited.more ? h(PurgifySection, { page: "more" }) : null,
       ),
       tab === "drill"
